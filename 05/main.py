@@ -1,14 +1,15 @@
-from typing import Set
+from typing import Set, List
 
-from pandas.core.methods import select
+from utils import get_input_in_folder
 
 
 class Node:
     """
     Represents a node in the register tree. Each node has a value and a set of child nodes.
     """
-    def __init__(self, val: int) -> None:
+    def __init__(self, val: int, operations: List[str] = None) -> None:
         self.val = val
+        self.operations: List[str] = operations if operations is not None else list()
         self.children: Set[Node] = set()
 
 
@@ -18,8 +19,9 @@ class RegisterCommand:
     The function represents the operation that the command performs on the register value, while
     parameter(s) represents the parameter(s) of the command.
     """
-    def __init__(self, name: str, func, params=None) -> None:
+    def __init__(self, name: str, cmd_str: str = '', func = None, params = None) -> None:
         self.name = name
+        self.cmd_str = cmd_str
         self.func = func
         self.params = params
 
@@ -42,8 +44,8 @@ class CommandFactory:
             '[*]': RegisterCommand('[*]', self._multiplies_register),
             '[/]': RegisterCommand('[/]', self._divides_register),
             '[->]': RegisterCommand('[->]', self._replace_digit),
-            '[oct]': RegisterCommand('[oct]', self._convert_to_octal),
-            '[bksp]': RegisterCommand('[bksp]', self._backspace),
+            '[oct]': RegisterCommand('[oct]', '[oct]', self._convert_to_octal),
+            '[bksp]': RegisterCommand('[bksp]', '[bksp]', self._backspace),
         }
 
     def build_command(self, command_str: str) -> RegisterCommand:
@@ -54,20 +56,20 @@ class CommandFactory:
         """
         if command_str.startswith('[') and command_str.endswith(']'):
             command_name = command_str[1:-1]
-            if command_name in self.commands:
-                return self.commands[command_name]
+            if command_str in self.commands:
+                return self.commands[command_str]
             elif '->' in command_name:
                 target, replacement = map(int, command_name.split('->'))
-                return RegisterCommand('[->]', self._replace_digit, (target, replacement))
+                return RegisterCommand('[->]', command_str, self._replace_digit, (target, replacement))
             elif command_name.isdigit():
                 digit = int(command_name)
-                return RegisterCommand('[]', self._append_digit, (digit,))
+                return RegisterCommand('[]', command_str, self._append_digit, (digit,))
             elif command_name.startswith('*') and command_name[1:].isdigit():
                 multiplier = int(command_name[1:])
-                return RegisterCommand('[*]', self._multiplies_register, (multiplier,))
+                return RegisterCommand('[*]', command_str, self._multiplies_register, (multiplier,))
             elif command_name.startswith('/') and command_name[1:].isdigit():
                 divisor = int(command_name[1:])
-                return RegisterCommand('[/]', self._divides_register, (divisor,))
+                return RegisterCommand('[/]', command_str, self._divides_register, (divisor,))
         return None
 
     @staticmethod
@@ -123,28 +125,82 @@ class RegisterTree:
     The root node is the initial value of the register, which is always 0.
     """
     def __init__(self):
-        self.root_cmd = Node(0)
+        self.root = Node(0)
 
-    def _build_tree(self, node: Node, commands: Set[RegisterCommand], depth: int):
+    def build_tree(self, node: Node, commands: Set[RegisterCommand], depth: int):
         """
         Recursively builds the tree structure starting from the given node, applying each command to generate child nodes.
+        The depth parameter controls how deep the tree should be built.
         """
         if depth == 0:
             return
 
-        if self.root_cmd.children == set():
-
-        else:
-            for command in commands:
+        for command in commands:
+            if command.params:
+                new_value = command.func(node.val, *command.params)
+            else:
                 new_value = command.func(node.val)
-                child_node = Node(new_value)
-                node.children.add(child_node)
-                self._build_tree(child_node, commands, depth - 1)
+            child_node = Node(new_value, operations=node.operations + [command.cmd_str])
+            node.children.add(child_node)
+            self.build_tree(child_node, commands, depth - 1)
+
+    def process_commands(self, command_str: str) -> Set[RegisterCommand]:
+        """
+        Processes a string of commands and returns a set of RegisterCommand objects.
+        """
+        command_factory = CommandFactory()
+        commands = set()
+        for cmd in command_str.split(' '):
+            command = command_factory.build_command(cmd)
+            if command:
+                commands.add(command)
+        return commands
+
+    def tree_values(self) -> Set[int]:
+        """
+        Recursively collects all unique values in the tree starting from the root node.
+        """
+        def _dfs(node: Node, depth: int) -> Set[int]:
+            if depth == 0:
+                return set()
+            values = {node.val}
+            for child in node.children:
+                values.update(_dfs(child, depth - 1))
+            return values
+
+        return _dfs(self.root, float('inf'))
+
+    def tree_sum(self) -> int:
+        """
+        Computes the sum of all values in the tree starting from the root node.
+        """
+        return sum(self.tree_values())
 
     def print_tree(self, node: Node, level: int = 0):
         """
         Recursively prints the tree structure starting from the given node.
         """
-        print(' ' * (level * 4) + f'Value: {node.val}')
+        print(' ' * (level * 4) + f'Value: {node.val}, Operations: {node.operations}')
         for child in node.children:
             self.print_tree(child, level + 1)
+
+
+if __name__ == "__main__":
+    input_data = get_input_in_folder("05")
+
+    # Example usage
+    register_tree = RegisterTree()
+    commands = register_tree.process_commands(input_data)
+
+    # Build the tree with a specified depth
+    register_tree.build_tree(register_tree.root, commands, depth=3)
+
+    print("\nTree structure:")
+    register_tree.print_tree(register_tree.root)
+
+    print("\nUnique values in the tree:")
+    unique_values = sorted(register_tree.tree_values())
+    print(unique_values)
+    print("\nSum of all values in the tree:")
+    total_sum = register_tree.tree_sum()
+    print(total_sum)
