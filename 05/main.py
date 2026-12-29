@@ -7,9 +7,9 @@ class Node:
     """
     Represents a node in the register tree. Each node has a value and a set of child nodes.
     """
-    def __init__(self, val: int, operations: List[str] = None) -> None:
+    def __init__(self, val: int, operations: List[str] = []) -> None:
         self.val = val
-        self.operations: List[str] = operations if operations is not None else list()
+        self.operations: List[str] = operations
         self.children: Set[Node] = set()
 
 
@@ -19,7 +19,7 @@ class RegisterCommand:
     The function represents the operation that the command performs on the register value, while
     parameter(s) represents the parameter(s) of the command.
     """
-    def __init__(self, name: str, cmd_str: str = '', func = None, params = None) -> None:
+    def __init__(self, name: str, cmd_str: str = '', func=None, params=None) -> None:
         self.name = name
         self.cmd_str = cmd_str
         self.func = func
@@ -124,22 +124,37 @@ class RegisterTree:
     and each edge is a possible command, with the child nodes being the resulting values after executing the command.
     The root node is the initial value of the register, which is always 0.
     """
-    def __init__(self):
+    def __init__(self, max_length: int = 4):
         self.root = Node(0)
+        self.max_length = max_length    # Max digit length of the register value
+
+        self._built_states = set()
 
     def build_tree(self, node: Node, commands: Set[RegisterCommand], depth: int):
         """
         Recursively builds the tree structure starting from the given node, applying each command to generate child nodes.
         The depth parameter controls how deep the tree should be built.
         """
-        if depth == 0:
+        state = (node.val, depth)
+        if depth == 0 or state in self._built_states:
             return
 
+        self._built_states.add(state)
+
+        child_map = set()
         for command in commands:
             if command.params:
                 new_value = command.func(node.val, *command.params)
             else:
                 new_value = command.func(node.val)
+
+            new_value = new_value if new_value // (10**self.max_length) == 0 else node.val
+
+            if new_value in child_map:
+                continue
+
+            child_map.add(new_value)
+
             child_node = Node(new_value, operations=node.operations + [command.cmd_str])
             node.children.add(child_node)
             self.build_tree(child_node, commands, depth - 1)
@@ -188,19 +203,20 @@ class RegisterTree:
 if __name__ == "__main__":
     input_data = get_input_in_folder("05")
 
-    # Example usage
-    register_tree = RegisterTree()
-    commands = register_tree.process_commands(input_data)
+    past_total = 0
+    current_total = 1
+    depth = 0
+    while current_total > past_total:
+        past_total = current_total
+        depth += 1
 
-    # Build the tree with a specified depth
-    register_tree.build_tree(register_tree.root, commands, depth=3)
+        register_tree = RegisterTree()
+        commands = register_tree.process_commands(input_data)
 
-    print("\nTree structure:")
-    register_tree.print_tree(register_tree.root)
+        print(">> Building tree with depth:", depth)
+        register_tree.build_tree(register_tree.root, commands, depth=depth)
+        current_total = register_tree.tree_sum()
 
-    print("\nUnique values in the tree:")
-    unique_values = sorted(register_tree.tree_values())
-    print(unique_values)
-    print("\nSum of all values in the tree:")
-    total_sum = register_tree.tree_sum()
-    print(total_sum)
+        print("Sum of all values in the tree:")
+        print(current_total)
+
